@@ -16,6 +16,7 @@
 
 <script src="goodnotes-vorlage.js" defer></script>
 <script src="goodnotes-export.js" defer></script>
+<script src="umwandeln.js" defer></script>
 
 <script async
   src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6606842033313209"
@@ -60,6 +61,7 @@ button{font:inherit}
 .actions button:disabled{opacity:.6;cursor:wait}
 textarea{width:100%;height:170px;padding:14px;color:var(--text);background:#fcfefd;border:1px solid var(--border);border-radius:12px;font:inherit;line-height:1.55;resize:vertical;outline:none;transition:border-color .15s,box-shadow .15s}
 textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,157,117,.15)}
+.convert-result canvas{display:block;width:100%;height:auto;margin:0 auto 14px;background:#fff;border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.12)}
 .worksheet-area{margin-top:22px;text-align:center;padding:22px 12px 4px;background:var(--bg);border-radius:12px}
 .worksheet-page{display:block;width:100%;max-width:794px;height:auto;margin:0 auto 24px;background:#fff;border-radius:2px;box-shadow:0 2px 6px rgba(30,60,45,.10),0 10px 28px rgba(30,60,45,.10)}
 .page-label{margin:0 0 8px;color:var(--muted);font-size:12px}
@@ -169,8 +171,40 @@ textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,157,117,.
   <div class="worksheet-area" id="pages"></div>
 </section>
 
+<section class="panel">
+  <h2>3. Dokument umwandeln</h2>
+  <p class="hint">PDF oder Bild (z. B. eine Mindmap) wählen: Die gedruckte Schrift wird erkannt und an gleicher Stelle durch deine Handschrift ersetzt. Markierungen werden entfernt.</p>
+
+  <div class="options">
+    <label>Sprache
+      <select id="convertLang">
+        <option value="deu">Deutsch</option>
+        <option value="spa">Spanisch</option>
+        <option value="eng">Englisch</option>
+        <option value="fra">Französisch</option>
+      </select>
+    </label>
+    <label>Tinte
+      <select id="convertInk">
+        <option value="black">Schwarz</option>
+        <option value="blue">Blau</option>
+        <option value="pencil">Bleistift</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="actions">
+    <button id="convertButton" type="button">Dokument wählen</button>
+    <button id="convertDownloadButton" class="secondary" type="button" disabled>Als PDF herunterladen</button>
+    <input id="convertInput" type="file" accept="application/pdf,.pdf,image/*" hidden>
+  </div>
+
+  <p id="convertStatus" class="hint"></p>
+  <div class="worksheet-area convert-result" id="convertResult" hidden></div>
+</section>
+
 <!-- Bei jeder Änderung Versionsnummer und Datum erhöhen -->
-<p class="app-version">Version 1.8 · 26.11.2026</p>
+<p class="app-version">Version 1.9 · 04.12.2026</p>
 
 </main>
 
@@ -1576,6 +1610,64 @@ importInput.addEventListener("change", () => {
 
   reader.readAsText(file);
   importInput.value = "";
+});
+
+/* ---------- Dokument umwandeln ---------- */
+const convertInput = document.getElementById("convertInput");
+const convertStatus = document.getElementById("convertStatus");
+const convertResult = document.getElementById("convertResult");
+const convertDownloadButton = document.getElementById("convertDownloadButton");
+const convertLang = document.getElementById("convertLang");
+let convertedPages = null;
+let convertedName = "dokument";
+
+try {
+  convertLang.value = localStorage.getItem("convertLang") || "deu";
+} catch (error) { /* egal */ }
+
+document.getElementById("convertButton").addEventListener("click", () => convertInput.click());
+
+convertInput.addEventListener("change", async () => {
+  const file = convertInput.files[0];
+  convertInput.value = "";
+  if (!file) return;
+
+  if (!Object.keys(handwriting).length) {
+    convertStatus.textContent = "Bitte zuerst deine Handschrift anlegen oder laden.";
+    return;
+  }
+
+  try { localStorage.setItem("convertLang", convertLang.value); } catch (error) { /* egal */ }
+
+  convertedName = file.name.replace(/\.[^.]+$/, "") || "dokument";
+  convertDownloadButton.disabled = true;
+  convertResult.hidden = true;
+  convertResult.innerHTML = "";
+
+  try {
+    const { pages: result, count } = await Umwandeln.convert(file, {
+      handwriting,
+      color: INK_COLORS[document.getElementById("convertInk").value] || INK_COLORS.black,
+      lang: convertLang.value,
+      status: text => { convertStatus.textContent = text; }
+    });
+    convertedPages = result;
+    result.forEach(page => convertResult.appendChild(page.canvas));
+    convertResult.hidden = false;
+    convertDownloadButton.disabled = false;
+    convertStatus.textContent = count
+      ? `Fertig: ${count} Wörter ersetzt.`
+      : "Kein Text erkannt. Stimmt die Sprache?";
+  } catch (error) {
+    console.error(error);
+    convertStatus.textContent = "Umwandeln fehlgeschlagen: " + (error && error.message || error);
+  }
+});
+
+convertDownloadButton.addEventListener("click", async () => {
+  if (!convertedPages) return;
+  const result = await offerFile(convertedName + "-handschrift.pdf", await Umwandeln.buildPdf(convertedPages));
+  if (result === "failed") convertStatus.textContent = "Der Download ist fehlgeschlagen.";
 });
 
 createCharacterButtons();
