@@ -62,7 +62,14 @@ const Umwandeln = (() => {
   }
 
   /* ---------- Texterkennung ---------- */
-  const WORD = /^[(“"'‘¡¿«]*(?:[A-Za-zÀ-ÿñÑ]+|\d+\.|\d{3,}[.,]?\d*)[A-Za-zÀ-ÿñÑ\d]*[.,;)”"'’:!?»/]*$/;
+  /* Wort: Buchstaben/Ziffern, auch mit Bindestrich, Schrägstrich, Punkt usw. im Wort
+     ("DNA-Replikation", "z.B.", "H2O", "Na+/K+-Pumpe"); dazu Nummern ("1.") und Jahreszahlen */
+  const CORE = /^[\p{L}\d]+(?:[-–/.'’+]+[\p{L}\d]+)*\+?$/u;
+  function isWord(text) {
+    const core = text.replace(/^[(\[„“"'‘¡¿«]+/, "").replace(/[.,;:)\]”"'’!?»/\-–]+$/, "");
+    if (!core || !CORE.test(core)) return false;
+    return /\p{L}/u.test(core) || /^\d+\.$/.test(text.replace(/^\(/, "")) || /^\d{3,}/.test(core);
+  }
 
   function parseTsv(tsv, k) {
     const words = [];
@@ -71,9 +78,9 @@ const Umwandeln = (() => {
       if (c.length < 12 || c[0] !== "5") continue;
       let text = c[11].trim();
       const conf = Number(c[10]);
-      if (!text || !WORD.test(text)) continue;
+      if (!text || !isWord(text)) continue;
       let [x, y, w, h] = c.slice(6, 10).map(v => Number(v) / k);
-      const letters = [...text].filter(ch => /\p{L}/u.test(ch)).length;
+      const letters = [...text].filter(ch => /[\p{L}\d]/u.test(ch)).length;
       if (conf < 60 || (letters <= 2 && conf < 88)) continue;
       if (/^\(\d/.test(text)) {          // Rand einer Blase als "(" gelesen
         const cut = h * 0.45;
@@ -338,7 +345,7 @@ const Umwandeln = (() => {
   }
 
   /* ---------- Handschrift ---------- */
-  const QUOTES = { "“": '"', "”": '"', "„": '"', "«": '"', "»": '"', "‘": "'", "’": "'", "¿": "?", "¡": "!", ";": "," };
+  const QUOTES = { "“": '"', "”": '"', "„": '"', "«": '"', "»": '"', "‘": "'", "’": "'", "¿": "?", "¡": "!", ";": ",", "–": "-", "—": "-" };
   const ACCENTS = {
     "á": "a", "é": "e", "í": "i", "ó": "o", "ú": "u", "Á": "A", "É": "E", "Í": "I", "Ó": "O", "Ú": "U",
     "à": "a", "è": "e", "ì": "i", "ò": "o", "ù": "u", "â": "a", "ê": "e", "î": "i", "ô": "o", "û": "u",
@@ -359,7 +366,8 @@ const Umwandeln = (() => {
       ch = QUOTES[ch] || ch;
       let base = handwriting[ch] ? ch : (ACCENTS[ch] || ch);
       if (!handwriting[base] && handwriting[base.toLowerCase()]) base = base.toLowerCase();
-      const g = glyphFor(handwriting, base);
+      let g = glyphFor(handwriting, base);
+      if (!g && ch === "+") g = [[[0, 195], [70, 195]], [[35, 160], [35, 230]]];
       if (!g) { cx += 60; continue; }
       const xs = g.flat().map(p => p[0]), ys = g.flat().map(p => p[1]);
       const x0 = Math.min(...xs), x1 = Math.max(...xs), top = Math.min(...ys);
