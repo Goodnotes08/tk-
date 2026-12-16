@@ -236,7 +236,7 @@ textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,157,117,.
 </section>
 
 <!-- Bei jeder Änderung Versionsnummer und Datum erhöhen -->
-<p class="app-version">Version 1.11 · 16.12.2026</p>
+<p class="app-version">Version 1.12 · 16.12.2026</p>
 
 </main>
 
@@ -657,10 +657,46 @@ function isSmallNarrowCharacter(character) {
   return base === "i" || base === "j" || base === "l";
 }
 
+/* Aufzählungspunkt: aus dem eigenen Punkt gebaut (größer, auf halber Höhe), sonst ein kleiner Kringel */
+const bulletCache = new Map();
+
+function bulletGlyph() {
+  const dot = getVariants(".").filter(Boolean)[0] || null;
+  if (bulletCache.has(dot)) return bulletCache.get(dot);
+
+  let strokes = null;
+  const points = dot ? dot.flat() : [];
+
+  if (points.length) {
+    const xs = points.map(p => p.x), ys = points.map(p => p.y);
+    const cx0 = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy0 = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const k = 2.2, targetY = SOURCE_BASELINE - 75;
+    strokes = dot.map(stroke => stroke.map(p => ({
+      x: (p.x - cx0) * k,
+      y: (p.y - cy0) * k + targetY
+    })));
+    const width = Math.max(...strokes.flat().map(p => p.x)) - Math.min(...strokes.flat().map(p => p.x));
+    if (width < 14) strokes = null;
+  }
+
+  if (!strokes) {
+    const ring = [];
+    for (let i = 0; i <= 12; i++) {
+      const a = i / 12 * Math.PI * 2.3;
+      ring.push({ x: 15 * Math.cos(a), y: SOURCE_BASELINE - 75 + 15 * Math.sin(a) });
+    }
+    strokes = [ring];
+  }
+
+  bulletCache.set(dot, strokes);
+  return strokes;
+}
+
 function chooseGlyph(character) {
   const variants = getVariants(character).filter(Boolean);
 
-  if (!variants.length) return null;
+  if (!variants.length) return character === "•" ? bulletGlyph() : null;
 
   if (variants.length >= 2) {
     return Math.random() < 0.5 ? variants[0] : variants[1];
@@ -1239,7 +1275,9 @@ function drawLongWord(word) {
 }
 
 function generateWorksheet() {
-  const text = document.getElementById("textInput").value.replace(/[*\u066D\u204E\u2217\u2731\u2732\u273A\u274B\uFE61\uFF0A]/g, "");
+  const text = document.getElementById("textInput").value
+    .replace(/[*#\u066D\u204E\u2217\u2731\u2732\u273A\u274B\uFE61\uFF0A\uFF03\uFE5F]/g, "")
+    .replace(/^([ \t]*)[-\u2013\u2014][ \t]+/gm, "$1\u2022 ");
 
   textScale = Number(sizeRange.value) / 100;
   TARGET_HEIGHT = BASE_TARGET_HEIGHT * textScale;
