@@ -64,9 +64,9 @@ const Umwandeln = (() => {
   /* ---------- Texterkennung ---------- */
   /* Wort: Buchstaben/Ziffern, auch mit Bindestrich, Schrägstrich, Punkt usw. im Wort
      ("DNA-Replikation", "z.B.", "H2O", "Na+/K+-Pumpe"); dazu Nummern ("1.") und Jahreszahlen */
-  const CORE = /^[\p{L}\d]+(?:[-–/.'’+]+[\p{L}\d]+)*\+?$/u;
+  const CORE = /^[\p{L}\d]+(?:[-–—/.'’+]+[\p{L}\d]+)*\+?$/u;
   function isWord(text) {
-    const core = text.replace(/^[(\[„“"'‘¡¿«]+/, "").replace(/[.,;:)\]”"'’!?»/\-–]+$/, "");
+    const core = text.replace(/^[(\[„“”"'‘’‚¡¿«»]+/, "").replace(/[.,;:)\]„“”"'‘’‚!?«»/\-–]+$/, "");
     if (!core || !CORE.test(core)) return false;
     return /\p{L}/u.test(core) || /^\d+\.$/.test(text.replace(/^\(/, "")) || /^\d{3,}/.test(core);
   }
@@ -140,6 +140,62 @@ const Umwandeln = (() => {
     ctx.putImageData(image, 0, 0);
     out.bluePixels = blue;
     return out;
+  }
+
+  /* Aufzählungspunkte (•) findet die Texterkennung nicht. Sie werden als kleine, runde, freistehende
+     Flecken direkt links vor einem erkannten Wort gesucht. */
+  function findBullets(inkCanvas, words, onlyBlue) {
+    if (words.length < 3) return [];
+    const W = inkCanvas.width, H = inkCanvas.height;
+    const data = inkCanvas.getContext("2d").getImageData(0, 0, W, H).data;
+    const dark = onlyBlue ? 128 : 110;
+    const ink = new Uint8Array(W * H);
+    for (let i = 0; i < ink.length; i++) {
+      const o = i * 4;
+      ink[i] = (onlyBlue ? data[o] : 0.3 * data[o] + 0.59 * data[o + 1] + 0.11 * data[o + 2]) < dark ? 1 : 0;
+    }
+
+    const heights = words.map(w => w.h).sort((a, b) => a - b);
+    const mh = heights[heights.length >> 1];
+    const seen = new Uint8Array(W * H);
+    const stack = new Int32Array(W * H);
+    const found = [];
+
+    for (let start = 0; start < ink.length; start++) {
+      if (!ink[start] || seen[start]) continue;
+      let top = 0, area = 0;
+      let x0 = W, y0 = H, x1 = 0, y1 = 0, tooBig = false;
+      stack[top++] = start; seen[start] = 1;
+      while (top) {
+        const j = stack[--top];
+        const x = j % W, y = (j - x) / W;
+        area++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x1 - x0 > mh || y1 - y0 > mh) tooBig = true;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const nj = ny * W + nx;
+          if (ink[nj] && !seen[nj]) { seen[nj] = 1; stack[top++] = nj; }
+        }
+      }
+      if (tooBig) continue;
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+      if (bw < 0.14 * mh || bh < 0.14 * mh || bw > 0.7 * mh || bh > 0.7 * mh) continue;
+      if (bw / bh < 0.7 || bw / bh > 1.45 || area / (bw * bh) < 0.6) continue;
+
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const inside = words.some(w => x1 >= w.x - 2 && x0 <= w.x + w.w + 2 && y1 >= w.y - 2 && y0 <= w.y + w.h + 2);
+      if (inside) continue;
+      /* direkt rechts davon beginnt ein Wort auf gleicher Zeile */
+      const next = words.some(w => {
+        const gap = w.x - x1;
+        return gap > 0.2 * mh && gap < 3 * mh && cy > w.y && cy < w.y + w.h && bh < w.h;
+      });
+      if (!next) continue;
+      found.push({ text: "•", x: x0, y: y0, w: bw, h: bh, conf: 90 });
+    }
+    return found;
   }
 
   async function findWords(worker, canvas, progress) {
@@ -396,6 +452,13 @@ const Umwandeln = (() => {
     let cx = 0;
     for (let ch of text) {
       ch = QUOTES[ch] || ch;
+      if (ch === "•") {
+        const dot = glyphFor(handwriting, ".");
+        const ring = [[...Array(13).keys()].map(i => [15 * Math.cos(i / 12 * Math.PI * 2.3), 15 * Math.sin(i / 12 * Math.PI * 2.3)])];
+        strokes.push(...(dot && dot.flat().length > 1 ? dot : ring).map(st => st.map(([x, y]) => [x + cx, y])));
+        cx += 40;
+        continue;
+      }
       let base = handwriting[ch] ? ch : (ACCENTS[ch] || ch);
       if (!handwriting[base] && handwriting[base.toLowerCase()]) base = base.toLowerCase();
       let g = glyphFor(handwriting, base);
@@ -526,6 +589,7 @@ const Umwandeln = (() => {
         status(`Texterkennung: Seite ${i + 1}/${pages.length}, Durchgang ${pass + 1}/${passes} …`));
       status(`Schrift wird ersetzt: Seite ${i + 1}/${pages.length} …`);
       await new Promise(r => setTimeout(r, 0));
+      words.push(...findBullets(onlyBlue ? source : page.canvas, words, onlyBlue));
       const kept = eraseText(page.canvas, words);
       drawWords(page.canvas, kept, handwriting, color);
       count += kept.length;
