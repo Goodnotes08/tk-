@@ -181,19 +181,20 @@ const Umwandeln = (() => {
       }
       if (tooBig) continue;
       const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
-      if (bw < 0.14 * mh || bh < 0.14 * mh || bw > 0.7 * mh || bh > 0.7 * mh) continue;
-      if (bw / bh < 0.7 || bw / bh > 1.45 || area / (bw * bh) < 0.6) continue;
+      if (bw < 0.12 * mh || bh < 0.12 * mh || bw > 0.9 * mh || bh > 0.9 * mh) continue;
+      if (bw / bh < 0.55 || bw / bh > 1.8 || area / (bw * bh) < 0.45) continue;
 
       const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
       const inside = words.some(w => x1 >= w.x - 2 && x0 <= w.x + w.w + 2 && y1 >= w.y - 2 && y0 <= w.y + w.h + 2);
       if (inside) continue;
       /* direkt rechts davon beginnt ein Wort auf gleicher Zeile */
-      const next = words.some(w => {
+      let gapToWord = Infinity;
+      for (const w of words) {
         const gap = w.x - x1;
-        return gap > 0.2 * mh && gap < 3 * mh && cy > w.y && cy < w.y + w.h && bh < w.h;
-      });
-      if (!next) continue;
-      found.push({ text: "•", x: x0, y: y0, w: bw, h: bh, conf: 90 });
+        if (gap > 0.15 * mh && gap < 4 * mh && cy > w.y && cy < w.y + w.h && bh < w.h) gapToWord = Math.min(gapToWord, gap);
+      }
+      if (!isFinite(gapToWord)) continue;
+      found.push({ text: "•", bullet: true, gap: gapToWord, mh, x: x0, y: y0, w: bw, h: bh, conf: 90 });
     }
     return found;
   }
@@ -497,7 +498,28 @@ const Umwandeln = (() => {
     ctx.strokeStyle = color;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    for (const { text, x, y, w, h } of words) {
+    for (const { text, x, y, w, h, bullet, gap, mh } of words) {
+      if (bullet) {
+        /* Aufzählungspunkt -> handgeschriebener Strich "-" auf gleicher Höhe */
+        const dash = glyphFor(handwriting, "-") || [[[0, 0], [60, -4]]];
+        const pts = dash.flat();
+        const minX = Math.min(...pts.map(p => p[0])), maxX = Math.max(...pts.map(p => p[0]));
+        const minY = Math.min(...pts.map(p => p[1])), maxY = Math.max(...pts.map(p => p[1]));
+        const iw = maxX - minX || 1;
+        const width = Math.min(Math.max(mh * 0.4, w * 1.6), gap * 0.75);
+        const k = width / iw;
+        const cy = y + h / 2, midY = (minY + maxY) / 2;
+        ctx.lineWidth = Math.max(1.4, 14 * k);
+        for (const stroke of dash) {
+          ctx.beginPath();
+          stroke.forEach(([px, py], i) => {
+            const X = x + (px - minX) * k, Y = cy + (py - midY) * k;
+            if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
+          });
+          ctx.stroke();
+        }
+        continue;
+      }
       const st = wordStrokes(handwriting, text);
       if (!st.length) continue;
       const pts = st.flat();

@@ -236,7 +236,7 @@ textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,157,117,.
 </section>
 
 <!-- Bei jeder Änderung Versionsnummer und Datum erhöhen -->
-<p class="app-version">Version 1.14 · 16.12.2026</p>
+<p class="app-version">Version 1.15 · 16.12.2026</p>
 
 </main>
 
@@ -1276,8 +1276,7 @@ function drawLongWord(word) {
 
 function generateWorksheet() {
   const text = document.getElementById("textInput").value
-    .replace(/[*#\u066D\u204E\u2217\u2731\u2732\u273A\u274B\uFE61\uFF0A\uFF03\uFE5F]/g, "")
-    .replace(/^([ \t]*)[-\u2013\u2014][ \t]+/gm, "$1\u2022 ");
+    .replace(/[*#\u066D\u204E\u2217\u2731\u2732\u273A\u274B\uFE61\uFF0A\uFF03\uFE5F]/g, "");
 
   textScale = Number(sizeRange.value) / 100;
   TARGET_HEIGHT = BASE_TARGET_HEIGHT * textScale;
