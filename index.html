@@ -218,8 +218,8 @@ textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,157,117,.
     </label>
     <label>Tinte
       <select id="blueInk">
-        <option value="blue">Blau</option>
         <option value="black">Schwarz</option>
+        <option value="blue">Blau</option>
         <option value="pencil">Bleistift</option>
       </select>
     </label>
@@ -236,7 +236,7 @@ textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,157,117,.
 </section>
 
 <!-- Bei jeder Änderung Versionsnummer und Datum erhöhen -->
-<p class="app-version">Version 1.12 · 16.12.2026</p>
+<p class="app-version">Version 1.13 · 16.12.2026</p>
 
 </main>
 
@@ -1741,7 +1741,7 @@ function setupConverter({ prefix, onlyBlue, defaultInk }) {
 }
 
 setupConverter({ prefix: "convert", onlyBlue: false, defaultInk: "black" });
-setupConverter({ prefix: "blue", onlyBlue: true, defaultInk: "blue" });
+setupConverter({ prefix: "blue", onlyBlue: true, defaultInk: "black" });
 
 createCharacterButtons();
 selectCharacter("A");
