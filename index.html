@@ -203,8 +203,40 @@ textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,157,117,.
   <div class="worksheet-area convert-result" id="convertResult" hidden></div>
 </section>
 
+<section class="panel">
+  <h2>4. Nur blaue Schrift umwandeln</h2>
+  <p class="hint">PDF oder Bild wählen: Nur Text in Blau wird durch deine Handschrift ersetzt. Alles andere (schwarzer Text, Bilder, Linien) bleibt unverändert.</p>
+
+  <div class="options">
+    <label>Sprache
+      <select id="blueLang">
+        <option value="deu">Deutsch</option>
+        <option value="spa">Spanisch</option>
+        <option value="eng">Englisch</option>
+        <option value="fra">Französisch</option>
+      </select>
+    </label>
+    <label>Tinte
+      <select id="blueInk">
+        <option value="blue">Blau</option>
+        <option value="black">Schwarz</option>
+        <option value="pencil">Bleistift</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="actions">
+    <button id="blueButton" type="button">Dokument wählen</button>
+    <button id="blueDownloadButton" class="secondary" type="button" disabled>Als PDF herunterladen</button>
+    <input id="blueInput" type="file" accept="application/pdf,.pdf,image/*" hidden>
+  </div>
+
+  <p id="blueStatus" class="hint"></p>
+  <div class="worksheet-area convert-result" id="blueResult" hidden></div>
+</section>
+
 <!-- Bei jeder Änderung Versionsnummer und Datum erhöhen -->
-<p class="app-version">Version 1.10 · 06.12.2026</p>
+<p class="app-version">Version 1.11 · 16.12.2026</p>
 
 </main>
 
@@ -1612,63 +1644,66 @@ importInput.addEventListener("change", () => {
   importInput.value = "";
 });
 
-/* ---------- Dokument umwandeln ---------- */
-const convertInput = document.getElementById("convertInput");
-const convertStatus = document.getElementById("convertStatus");
-const convertResult = document.getElementById("convertResult");
-const convertDownloadButton = document.getElementById("convertDownloadButton");
-const convertLang = document.getElementById("convertLang");
-let convertedPages = null;
-let convertedName = "dokument";
+/* ---------- Dokument umwandeln (alles bzw. nur blaue Schrift) ---------- */
+function setupConverter({ prefix, onlyBlue, defaultInk }) {
+  const $ = suffix => document.getElementById(prefix + suffix);
+  const input = $("Input"), status = $("Status"), result = $("Result");
+  const download = $("DownloadButton"), lang = $("Lang"), ink = $("Ink");
+  let pagesDone = null;
+  let name = "dokument";
 
-try {
-  convertLang.value = localStorage.getItem("convertLang") || "deu";
-} catch (error) { /* egal */ }
+  try { lang.value = localStorage.getItem("convertLang") || "deu"; } catch (error) { /* egal */ }
+  ink.value = defaultInk;
 
-document.getElementById("convertButton").addEventListener("click", () => convertInput.click());
+  $("Button").addEventListener("click", () => input.click());
 
-convertInput.addEventListener("change", async () => {
-  const file = convertInput.files[0];
-  convertInput.value = "";
-  if (!file) return;
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
 
-  if (!Object.keys(handwriting).length) {
-    convertStatus.textContent = "Bitte zuerst deine Handschrift anlegen oder laden.";
-    return;
-  }
+    if (!Object.keys(handwriting).length) {
+      status.textContent = "Bitte zuerst deine Handschrift anlegen oder laden.";
+      return;
+    }
 
-  try { localStorage.setItem("convertLang", convertLang.value); } catch (error) { /* egal */ }
+    try { localStorage.setItem("convertLang", lang.value); } catch (error) { /* egal */ }
 
-  convertedName = file.name.replace(/\.[^.]+$/, "") || "dokument";
-  convertDownloadButton.disabled = true;
-  convertResult.hidden = true;
-  convertResult.innerHTML = "";
+    name = file.name.replace(/\.[^.]+$/, "") || "dokument";
+    download.disabled = true;
+    result.hidden = true;
+    result.innerHTML = "";
 
-  try {
-    const { pages: result, count } = await Umwandeln.convert(file, {
-      handwriting,
-      color: INK_COLORS[document.getElementById("convertInk").value] || INK_COLORS.black,
-      lang: convertLang.value,
-      status: text => { convertStatus.textContent = text; }
-    });
-    convertedPages = result;
-    result.forEach(page => convertResult.appendChild(page.canvas));
-    convertResult.hidden = false;
-    convertDownloadButton.disabled = false;
-    convertStatus.textContent = count
-      ? `Fertig: ${count} Wörter ersetzt.`
-      : "Kein Text erkannt. Stimmt die Sprache?";
-  } catch (error) {
-    console.error(error);
-    convertStatus.textContent = "Umwandeln fehlgeschlagen: " + (error && error.message || error);
-  }
-});
+    try {
+      const { pages: done, count } = await Umwandeln.convert(file, {
+        handwriting,
+        color: INK_COLORS[ink.value] || INK_COLORS.black,
+        lang: lang.value,
+        onlyBlue,
+        status: text => { status.textContent = text; }
+      });
+      pagesDone = done;
+      done.forEach(page => result.appendChild(page.canvas));
+      result.hidden = false;
+      download.disabled = false;
+      status.textContent = count
+        ? `Fertig: ${count} Wörter ersetzt.`
+        : onlyBlue ? "Keine blaue Schrift gefunden." : "Kein Text erkannt. Stimmt die Sprache?";
+    } catch (error) {
+      console.error(error);
+      status.textContent = "Umwandeln fehlgeschlagen: " + (error && error.message || error);
+    }
+  });
 
-convertDownloadButton.addEventListener("click", async () => {
-  if (!convertedPages) return;
-  const result = await offerFile(convertedName + "-handschrift.pdf", await Umwandeln.buildPdf(convertedPages));
-  if (result === "failed") convertStatus.textContent = "Der Download ist fehlgeschlagen.";
-});
+  download.addEventListener("click", async () => {
+    if (!pagesDone) return;
+    const outcome = await offerFile(name + "-handschrift.pdf", await Umwandeln.buildPdf(pagesDone));
+    if (outcome === "failed") status.textContent = "Der Download ist fehlgeschlagen.";
+  });
+}
+
+setupConverter({ prefix: "convert", onlyBlue: false, defaultInk: "black" });
+setupConverter({ prefix: "blue", onlyBlue: true, defaultInk: "blue" });
 
 createCharacterButtons();
 selectCharacter("A");

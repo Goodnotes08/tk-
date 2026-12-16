@@ -110,6 +110,38 @@ const Umwandeln = (() => {
     return c;
   }
 
+  /* Graustufenbild, in dem nur blaue Schrift dunkel ist (alles andere wird weiß).
+     Weiche Übergänge bleiben erhalten, damit die Texterkennung saubere Kanten sieht. */
+  function blueMask(canvas) {
+    const W = canvas.width, H = canvas.height;
+    const out = document.createElement("canvas");
+    out.width = W; out.height = H;
+    const src = canvas.getContext("2d").getImageData(0, 0, W, H).data;
+    const ctx = out.getContext("2d");
+    const image = ctx.createImageData(W, H);
+    const dst = image.data;
+    let blue = 0;
+    for (let i = 0; i < src.length; i += 4) {
+      const r = src[i], g = src[i + 1], b = src[i + 2];
+      const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+      let v = 255;
+      if (b === max && max >= 60 && d > 0) {
+        const sat = d / max;
+        const hue = 60 * (4 + (r - g) / d);                 // 240 = reines Blau
+        if (hue >= 185 && hue <= 262 && sat > 0.15) {
+          const strength = Math.min(1, (sat - 0.15) / 0.3);
+          v = 255 - Math.round(255 * strength);
+          if (strength > 0.5) blue++;
+        }
+      }
+      dst[i] = dst[i + 1] = dst[i + 2] = v;
+      dst[i + 3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+    out.bluePixels = blue;
+    return out;
+  }
+
   async function findWords(worker, canvas, progress) {
     /* Die Erkennung findet je nach Bildgröße andere Wörter: mehrere Größen kombinieren */
     const sizes = {};
@@ -470,7 +502,7 @@ const Umwandeln = (() => {
   /* ---------- Ablauf ---------- */
   let worker = null, workerLang = null;
 
-  async function convert(file, { handwriting, color, lang, status }) {
+  async function convert(file, { handwriting, color, lang, status, onlyBlue = false }) {
     status("Dokument wird gelesen …");
     const pages = await fileToPages(file);
 
@@ -485,7 +517,12 @@ const Umwandeln = (() => {
     let count = 0;
     for (let i = 0; i < pages.length; i++) {
       const page = pages[i];
-      const words = await findWords(worker, page.canvas, (pass, passes) =>
+      let source = page.canvas;
+      if (onlyBlue) {
+        source = blueMask(page.canvas);
+        if (source.bluePixels < 40) continue;      // keine blaue Schrift auf dieser Seite
+      }
+      const words = await findWords(worker, source, (pass, passes) =>
         status(`Texterkennung: Seite ${i + 1}/${pages.length}, Durchgang ${pass + 1}/${passes} …`));
       status(`Schrift wird ersetzt: Seite ${i + 1}/${pages.length} …`);
       await new Promise(r => setTimeout(r, 0));
